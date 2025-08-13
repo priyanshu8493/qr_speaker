@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QR Form System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7fafc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 90%;
+            width: 500px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <!-- The main container for both admin and client views -->
+    <div id="app" class="container bg-white shadow-xl rounded-lg p-8 m-4">
+        <!-- Content will be dynamically injected here by JavaScript -->
+    </div>
+
+    <script>
+        // Use a simple router to determine if we're on the admin or client page
+        const path = window.location.pathname;
+        const appDiv = document.getElementById('app');
+        const apiBaseUrl = "http://localhost:8000"; // Replace with your backend URL
+
+        // --- Client-side Logic (QR code scan) ---
+        if (path === '/client') {
+            const params = new URLSearchParams(window.location.search);
+            const token = params.get('token');
+
+            if (!token) {
+                appDiv.innerHTML = `
+                    <div class="text-center p-8 bg-red-100 border-l-4 border-red-500 text-red-700 rounded">
+                        <p class="font-bold">Error!</p>
+                        <p>Invalid or missing token. Please scan a valid QR code.</p>
+                    </div>
+                `;
+            } else {
+                // This is a simplified "frictionless" part.
+                // In a real-world scenario, you might get the user's name
+                // from a login session, an API, or a very simple form.
+                const user_name = "Jane Doe"; // Mock user name
+
+                const payload = {
+                    name: user_name,
+                    token: token
+                };
+
+                // Send the data to the backend
+                fetch(`${apiBaseUrl}/scan`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.message) {
+                        appDiv.innerHTML = `
+                            <div class="text-center p-8">
+                                <h1 class="text-3xl font-bold text-green-600 mb-4">✅ Success!</h1>
+                                <p class="text-lg text-gray-700">Thank you, ${user_name}. Your details have been recorded.</p>
+                            </div>
+                        `;
+                    } else {
+                        throw new Error(data.detail || 'An error occurred.');
+                    }
+                })
+                .catch(error => {
+                    console.error('Submission failed:', error);
+                    appDiv.innerHTML = `
+                        <div class="text-center p-8 bg-red-100 border-l-4 border-red-500 text-red-700 rounded">
+                            <p class="font-bold">Submission Failed!</p>
+                            <p>${error.message}</p>
+                        </div>
+                    `;
+                });
+            }
+
+        // --- Admin-side Logic (Dashboard) ---
+        } else if (path === '/admin') {
+            appDiv.innerHTML = `
+                <div class="text-center mb-6">
+                    <h1 class="text-4xl font-extrabold text-gray-800 mb-2">Admin Dashboard</h1>
+                    <p class="text-gray-500">Generate QR codes and receive real-time notifications.</p>
+                </div>
+                <div class="flex flex-col items-center">
+                    <button id="generateQrBtn" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl shadow-lg transition-transform transform hover:scale-105 mb-6 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50">
+                        Generate New QR Code
+                    </button>
+                    <div id="qrCodeContainer" class="bg-gray-50 rounded-xl p-4 shadow-inner mb-6 hidden">
+                        <img id="qrCodeImg" class="w-64 h-64 object-contain mx-auto" src="" alt="QR Code">
+                        <p class="text-center text-sm text-gray-500 mt-2">Scan this code with a mobile device.</p>
+                    </div>
+                </div>
+                <div class="mt-8">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4">Real-time Scans</h2>
+                    <ul id="scanList" class="space-y-3 bg-gray-50 rounded-xl p-4 h-64 overflow-y-auto">
+                        <li class="text-gray-400 text-center">Waiting for the first scan...</li>
+                    </ul>
+                </div>
+            `;
+
+            const generateQrBtn = document.getElementById('generateQrBtn');
+            const qrCodeContainer = document.getElementById('qrCodeContainer');
+            const qrCodeImg = document.getElementById('qrCodeImg');
+            const scanList = document.getElementById('scanList');
+
+            // Function to generate the QR code
+            generateQrBtn.addEventListener('click', () => {
+                generateQrBtn.innerHTML = 'Generating...';
+                generateQrBtn.disabled = true;
+
+                fetch(`${apiBaseUrl}/generate-qr`)
+                    .then(response => response.json())
+                    .then(data => {
+                        qrCodeImg.src = data.qr_code;
+                        qrCodeContainer.classList.remove('hidden');
+                        generateQrBtn.innerHTML = 'Generate New QR Code';
+                        generateQrBtn.disabled = false;
+                    })
+                    .catch(error => {
+                        console.error('Error generating QR code:', error);
+                        generateQrBtn.innerHTML = 'Error!';
+                    });
+            });
+
+            // WebSocket for real-time notifications
+            const ws = new WebSocket(`ws://localhost:8000/ws`); // Use 'wss' for HTTPS
+
+            ws.onmessage = function(event) {
+                const message = event.data;
+                const scanListItem = document.createElement('li');
+                scanListItem.className = 'flex items-center p-3 bg-white rounded-lg shadow-sm animate-pulse-once';
+                scanListItem.innerHTML = `
+                    <span class="mr-3 text-green-500">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    </span>
+                    <span class="font-semibold text-gray-700">${message}</span>
+                `;
+                
+                // Remove the "waiting" message if it exists
+                const waitingMessage = scanList.querySelector('li.text-gray-400');
+                if (waitingMessage) {
+                    waitingMessage.remove();
+                }
+                
+                scanList.prepend(scanListItem);
+
+                // Text-to-Speech notification
+                const speech = new SpeechSynthesisUtterance(`${message.replace('New scan: ', '')} has scanned the QR code successfully.`);
+                window.speechSynthesis.speak(speech);
+            };
+
+            ws.onclose = function(event) {
+                console.log('WebSocket closed.');
+            };
+
+            ws.onerror = function(error) {
+                console.error('WebSocket error:', error);
+            };
+
+        } else {
+            // Default page for other paths
+            appDiv.innerHTML = `
+                <div class="text-center p-8">
+                    <h1 class="text-4xl font-extrabold text-gray-800 mb-4">QR Code System</h1>
+                    <p class="text-xl text-gray-600 mb-6">Welcome! Please navigate to the correct page.</p>
+                    <a href="/admin" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl shadow-lg transition-transform transform hover:scale-105">Go to Admin Dashboard</a>
+                </div>
+            `;
+        }
+    </script>
+</body>
+</html>
+ 
